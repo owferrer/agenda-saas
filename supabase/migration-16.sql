@@ -1,0 +1,52 @@
+-- =====================================================================
+-- Migração 16: correção de permissões da GALERIA no painel administrativo
+--              (incluir e excluir fotos em gallery_photos)
+--
+-- ORDEM DE APLICAÇÃO: rode no SQL Editor DEPOIS da migration-15.sql.
+-- Pode rodar de novo sem problema: GRANT repetido não muda nada.
+--
+-- Por que existe:
+--   Projetos Supabase novos não dão privilégios automáticos de escrita nas tabelas do schema
+--   public para o papel authenticated. A policy de admin gallery_admin_write (for all to
+--   authenticated using/with check is_admin()) já existe desde a migration-06, mas sem o GRANT a
+--   API responde "permission denied for table gallery_photos" e o painel não inclui nem exclui
+--   fotos. A leitura (SELECT) já foi tratada na migration-14.
+--
+-- SEGURANÇA: o acesso real continua limitado por RLS e por is_admin().
+--   O GRANT só deixa o papel authenticated "bater na porta" da tabela; quem decide se a linha
+--   pode ser gravada ou apagada é a policy gallery_admin_write (is_admin()), e is_admin() só é
+--   verdadeiro para quem está na tabela admins. Um usuário logado que não seja admin continua
+--   sem conseguir incluir nem excluir fotos.
+--
+-- O que faz (só isto):
+--   GRANT INSERT, DELETE em public.gallery_photos para authenticated
+--   (o painel usa insert({ path }) e delete().eq('id', ...) em src/lib/api.js).
+--
+-- O que NÃO faz:
+--   - não concede nada para anon;
+--   - não concede UPDATE (o painel não altera fotos, só inclui e exclui);
+--   - não desativa RLS e não cria nem altera policy.
+--
+-- PENDENTE: limite de "até 10 fotos por cliente".
+--   A tabela gallery_photos NÃO tem vínculo com cliente (colunas: id, path, sort_order,
+--   created_at; nenhuma chave estrangeira) e o painel grava só o caminho da foto. A galeria é
+--   da empresa (aparece na aba Galeria das clientes). O limite por cliente fica pendente até
+--   ser definido como a foto se liga a uma cliente (ex.: coluna client_id ou vínculo com um
+--   agendamento). Não foi criado trigger nem coluna nova.
+-- =====================================================================
+
+grant insert, delete on table public.gallery_photos to authenticated;
+
+-- ---------- Conferência (opcional, rode depois; não altera nada) ---------------------
+-- Esperado: rls = true; auth_ins = true; auth_del = true; auth_upd = false;
+-- anon_ins, anon_upd e anon_del = false.
+-- select c.relrowsecurity as rls,
+--        has_table_privilege('authenticated', c.oid, 'SELECT') as auth_sel,
+--        has_table_privilege('authenticated', c.oid, 'INSERT') as auth_ins,
+--        has_table_privilege('authenticated', c.oid, 'UPDATE') as auth_upd,
+--        has_table_privilege('authenticated', c.oid, 'DELETE') as auth_del,
+--        has_table_privilege('anon', c.oid, 'INSERT') as anon_ins,
+--        has_table_privilege('anon', c.oid, 'UPDATE') as anon_upd,
+--        has_table_privilege('anon', c.oid, 'DELETE') as anon_del
+-- from pg_class c
+-- where c.oid = 'public.gallery_photos'::regclass;

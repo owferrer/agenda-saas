@@ -1,0 +1,60 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  /* Cores padrão (as mesmas de src/config/empresa.js com os valores de fábrica).
+     No navegador, src/lib/tema.js recalcula tudo a partir de corPrimaria/corSecundaria. */
+  :root {
+    --brand-50: 246 247 248;
+    --brand-100: 235 236 239;
+    --brand-200: 213 216 221;
+    --brand-300: 178 184 192;
+    --brand-500: 71 85 105;
+    --brand-600: 61 73 90;
+    --brand-700: 51 61 76;
+    --brand-800: 41 49 61;
+    --brand-900: 32 38 47;
+    --texto-700: 27 32 40;
+    --texto-800: 20 24 29;
+    --texto-900: 14 17 21;
+    --acento-300: 207 204 202;
+    --acento-400: 185 181 177;
+    --acento-500: 168 162 158;
+    --fundo: 250 251 251;
+  }
+  html, body, #root { height: 100%; }
+  body {
+    @apply bg-fundo font-sans text-texto-900 antialiased;
+    margin: 0;
+    background-image: radial-gradient(120% 50% at 50% 0%, rgb(var(--brand-100)) 0%, rgb(var(--fundo)) 60%);
+    background-attachment: fixed;
+  }
+  h1, h2, h3 { @apply font-display; }
+  button:not(:disabled), summary, a { cursor: pointer; }
+  :focus-visible { outline: 2px solid rgb(var(--brand-500)); outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) {
+    *, ::before, ::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+  }
+}
+
+@layer components {
+  .btn { @apply inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl px-5 py-3 text-sm font-semibold transition duration-200 active:scale-[.98] disabled:opacity-50; }
+  .btn-primary { @apply btn bg-gradient-to-r from-brand-900 via-brand-700 to-brand-500 text-white shadow-glow hover:brightness-110; }
+  .btn-ghost { @apply btn border border-brand-200 bg-white text-brand-900 hover:bg-brand-50; }
+  .btn-danger { @apply btn border border-red-200 bg-white text-red-600 hover:bg-red-50; }
+  .label { @apply mb-1.5 block text-xs font-semibold uppercase tracking-wide text-brand-800; }
+  .input { @apply min-h-[48px] w-full rounded-2xl border border-brand-200 bg-white px-4 py-3 text-base outline-none transition placeholder:text-brand-800/40 focus:border-brand-500 focus:ring-4 focus:ring-brand-200/60; }
+  .card { @apply rounded-3xl border border-brand-100 bg-white p-4 shadow-soft; }
+  .chip { @apply rounded-full bg-brand-100 px-2.5 py-1 text-xs font-semibold text-brand-800; }
+  .hero { @apply relative overflow-hidden bg-gradient-to-br from-brand-900 via-brand-800 to-texto-700 text-white; }
+  .orb { @apply pointer-events-none absolute rounded-full blur-2xl; }
+  /* topo com a imagem de fundo opcional da empresa (imagemFundoUrl): o véu escuro garante contraste do texto */
+  .com-imagem-fundo .hero-photo.hero { background-image: linear-gradient(160deg, rgb(var(--brand-900) / .7), rgb(var(--texto-900) / .82)), var(--imagem-fundo); background-size: cover; background-position: center; }
+}
+
+/* No celular o Netlify fixa a marca "Powered by Netlify" no canto inferior direito.
+   Reservamos uma faixa embaixo para ela nunca cobrir a barra de abas ("Meus agendamentos"). */
+@media not all and (min-width: 768px) and (hover: hover) {
+  #root { height: calc(100% - 56px); }
+}

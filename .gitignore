@@ -1,0 +1,22 @@
+# dependências e build
+node_modules
+dist
+
+# variáveis de ambiente (segredos): só o .env.example vai para o repositório
+.env
+.env.*
+!.env.example
+sender/.env
+
+# sessão e QR do WhatsApp (quem tiver estes arquivos controla o número conectado)
+sender/auth_state/
+sender/node_modules/
+sender/qr.png
+qr.png
+
+# logs
+sender/*.log
+*.log
+
+# cache local de deploy do Firebase
+.firebase/
