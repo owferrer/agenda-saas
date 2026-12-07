@@ -282,6 +282,7 @@ A cliente compra na Hotmart, cai na ficha `https://<dominio>/cadastro?transactio
 5. `003_unicidade_por_empresa.sql`
 6. `004_rls_por_empresa.sql`
 7. `008_cadastro_hotmart.sql` (a pasta não tem `005`, `006` nem `007`; a `008` só exige a tabela `empresas` da `001`).
+8. `009_envio_email.sql` (registro do e-mail de boas-vindas; exige a `compras_hotmart` da `008`). Ver "Envio de boas-vindas".
 
 ## Criar o produto na Hotmart
 1. Crie o produto (curso, assinatura ou serviço) no painel da Hotmart.
@@ -322,3 +323,52 @@ supabase functions deploy cadastro-ficha --no-verify-jwt
 - Slug que vira conflito depois da ficha (outra empresa pegou antes da aprovação) fica em `erro_slug`; hoje a correção é manual.
 - A ficha não tem login: quem tiver o código da compra pode enviar a ficha antes da cliente. Avaliar um segundo fator (e-mail do comprador) antes de vender em escala.
 - Testes de Deno (funções) não existem; a verificação feita foi `deno check` (tipos) e os testes de `validacao.ts`.
+
+---
+
+# Envio de boas-vindas (009) — NÃO APLICADO, sem chave configurada
+
+Logo depois de criar a empresa (cadastro-ficha ou hotmart-webhook), a função envia um e-mail de boas-vindas para o e-mail do administrador informado na ficha, pela API do Resend. Nenhuma chave está no código nem no Git: enquanto a dona não configurar os segredos, nada é enviado.
+
+## O que é enviado
+- Assunto: "Seu painel da Agenda Online está pronto".
+- Texto simples e HTML simples, em português: saudação com o nome da empresa; endereço do painel `https://<slug>.<DOMINIO_BASE>/admin`; lembrete de que o acesso é com o e-mail e a senha cadastrados na ficha; parágrafo de suporte com o WhatsApp de `SUPORTE_WHATSAPP`.
+- A senha **nunca** vai no e-mail (o envio só recebe nome, slug e e-mail). O nome da empresa é escapado no HTML.
+
+## Arquivos
+- `supabase/functions/_shared/email.ts`: monta assunto, texto e HTML (função pura).
+- `supabase/functions/_shared/enviarEmail.ts`: POST em `https://api.resend.com/emails`, com `Authorization: Bearer <RESEND_API_KEY>` e tempo limite de 10 segundos.
+- `supabase/functions/_shared/criacao.ts`: chama o envio depois que a empresa, o usuário e o vínculo foram criados.
+- `009_envio_email.sql`: coluna `email_boas_vindas_enviado_em` (nula) em `compras_hotmart`.
+- `tests/email_boas_vindas.mjs`: testes sem rede e sem Resend. Rode `node tests/email_boas_vindas.mjs`.
+
+## Regras
+- O envio nunca desfaz a criação: sem configuração ou com falha do Resend, a empresa continua criada e a função responde sucesso. O erro (`EMAIL_NAO_CONFIGURADO`, `FALHA_ENVIO` ou `DADOS_INVALIDOS`) vai para o log da função (Supabase > Edge Functions > Logs), sem chave nem senha. `compras_hotmart` não tem campo de observação, então o erro fica só no log.
+- Um e-mail por empresa: o envio só acontece no momento da criação; aviso repetido da Hotmart responde "Já processado" sem reenviar. Com a 009 aplicada, a linha da compra também guarda quando o e-mail foi enviado e impede um segundo envio; o Resend recebe ainda o cabeçalho `Idempotency-Key: boas-vindas-<slug>`.
+- Sem a 009, o envio funciona igual e o log avisa que falta a migração.
+- Para achar empresas criadas sem e-mail (para reenviar à mão): consulta no fim de `009_envio_email.sql`.
+
+## Variáveis de ambiente (segredos das Edge Functions)
+| Variável | Exemplo | Para quê |
+|---|---|---|
+| `RESEND_API_KEY` | (chave criada no Resend) | autenticação na API do Resend. Sem ela, não envia (`EMAIL_NAO_CONFIGURADO`). |
+| `EMAIL_REMETENTE` | `Agenda Online <nao-responda@seudominio.com.br>` | remetente; o domínio tem de estar verificado no Resend. Sem ela, não envia. |
+| `DOMINIO_BASE` | `seudominio.com.br` | monta o link `https://<slug>.<DOMINIO_BASE>/admin`. Sem ela, não envia. |
+| `SUPORTE_WHATSAPP` | `5511999999999` | WhatsApp do suporte, só dígitos com DDI. Sem ela, não envia. |
+
+## Como a dona configura
+1. Crie a conta no Resend (resend.com).
+2. Em Domains, adicione o domínio do remetente e crie no DNS os registros que o Resend mostrar (SPF, DKIM). Espere o domínio aparecer como verificado.
+3. Em API Keys, crie uma chave só com permissão de envio ("Sending access"). Copie e guarde no cofre de senhas. **Nunca cole a chave no chat, no código nem no Git.**
+4. Com login no Supabase CLI (`npx --yes supabase@2 login` e `npx --yes supabase@2 link --project-ref <ID-DO-PROJETO>`), defina os segredos no terminal (troque os valores):
+
+```
+npx --yes supabase@2 secrets set RESEND_API_KEY=...
+npx --yes supabase@2 secrets set EMAIL_REMETENTE="Agenda Online <nao-responda@seudominio.com.br>"
+npx --yes supabase@2 secrets set DOMINIO_BASE=seudominio.com.br
+npx --yes supabase@2 secrets set SUPORTE_WHATSAPP=5511999999999
+```
+
+5. Aplique `009_envio_email.sql` no projeto de TESTE, **depois** da `008_cadastro_hotmart.sql` (ordem: ... `008_cadastro_hotmart.sql`, `009_envio_email.sql`).
+6. Publique de novo as duas funções (seção "Publicar as funções" acima), porque o código compartilhado mudou.
+7. Faça uma compra de teste e confira a caixa de entrada do e-mail da ficha e o log da função.
