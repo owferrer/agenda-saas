@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ArrowLeft, CheckCircle2, Clock } from 'lucide-react';
 // Mesmas regras do servidor (funções puras, sem rede): uma só fonte da verdade.
 import { validarFicha } from '../../supabase/functions/_shared/validacao.ts';
+import saas from '../config/saas';
 
 const MSG_SLUG_EM_USO = 'Esse endereço já está em uso. Escolha outro:';
 
@@ -176,6 +177,9 @@ export default function Cadastro() {
           )}
           {!sugestao && <button className="btn-primary w-full" disabled={busy || !transaction}>{busy ? 'Enviando…' : 'Enviar ficha'}</button>}
         </div>
+        <p className="mt-5 text-center text-sm text-texto-800/80">
+          <a href={saas.linkCompra} target="_blank" rel="noopener noreferrer" className="font-semibold text-brand-700 underline">Ainda não assinou? Assine aqui por R$ 29,90 por mês</a>
+        </p>
       </form>
     </div>
   );
