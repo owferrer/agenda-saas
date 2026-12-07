@@ -12,6 +12,7 @@ sender/.env
 sender/auth_state/
 sender/node_modules/
 sender/qr.png
+sender/qr/
 qr.png
 
 # logs

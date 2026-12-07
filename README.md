@@ -52,10 +52,10 @@ Observações:
 
 ## Automações (WhatsApp)
 - `enqueue_automations()` (SQL) enfileira lembretes 24h/1h e reengajamento 30/60/90+ em `message_outbox`, sem duplicar (`dedup_key`).
-- O serviço `sender/` (Node + Baileys) roda `enqueue_automations()` e envia a fila pelo WhatsApp.
-- Teste sem Supabase: `cd sender && npm run test-send -- <DDI+DDD+NÚMERO>` (escaneie o QR; o número que escanear é o que envia).
+- O serviço `sender/` (Node + Baileys) roda `enqueue_automations()` e envia a fila pelo WhatsApp, com **uma sessão por empresa** (empresas com `whatsapp_status.ativo = true`, ver `supabase/saas/007_whatsapp_por_empresa.sql` e a seção "Sender" de `supabase/saas/LEIA-ME.md`). Cada empresa usa a pasta `sender/auth_state/<empresa_id>` e só envia a fila dela.
+- Teste (precisa do Supabase): `cd sender && npm run test-send -- <slug> <DDI+DDD+NÚMERO>` (escaneie o QR; o número que escanear é o que envia por essa empresa). O slug pode ser omitido se houver uma empresa só.
 - Produção: copie `sender/.env.example` para `sender/.env`, preencha e rode `npm start`.
-- Trocar de número depois: apague `sender/auth_state` e escaneie o QR do novo número. Nada mais muda.
+- Trocar o número de uma empresa: comando `novo_qr` na linha dela em `whatsapp_status` (apaga só `sender/auth_state/<empresa_id>`). A aba WhatsApp do painel ainda lê a linha antiga (`id = 1`) e precisa passar a usar `empresa_id`.
 - Mensagem em massa (painel → Clientes): `{nome}` vira o primeiro nome da cliente e `{empresa}` o nome da empresa.
 
 ## Deploy (Firebase Hosting)

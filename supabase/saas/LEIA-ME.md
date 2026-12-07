@@ -23,6 +23,7 @@ Requer PostgreSQL 15 ou mais novo (o Supabase atual atende).
 5. `005_funcoes_por_empresa.sql`: funções públicas por slug, `register_client` com `is_empresa_admin`, internas com `empresa_id`, token da cliente preso à empresa; apaga as versões globais.
 6. `006_mensagens_por_empresa.sql`: gatilhos de mensagem e `enqueue_automations()` gravam `empresa_id` e usam link, nome e assinatura da empresa; `trg_welcome` com `is_empresa_admin`; confere que não sobrou função global.
 7. `tests/isolamento.sql`: teste de isolamento (só em projeto de teste; ver abaixo).
+8. `007_whatsapp_por_empresa.sql` (branch `feat/sender-multiempresa`, NÃO aplicado): `whatsapp_status` com uma linha por empresa para o sender multi-empresa. Requer 001 a 003 (confere); rodar depois da 004. Não depende de 005/006 (não fazem parte desta branch). Ver a seção "Sender".
 
 Cada arquivo confere se o anterior foi aplicado e pode ser rodado de novo.
 O número 007 fica para a branch do WhatsApp (sender); ela traz a própria ordem.
@@ -134,6 +135,13 @@ Pontos que só o banco confirma:
 - **Painel**: `register_client` passa a pedir `p_empresa`; as leituras de horários pelo painel (`day_overrides_between`, `day_slot_hours_between`, `slot_hours`) usam o slug da empresa.
 - Linhas com `empresa_id` nulo (antes do backfill) somem para todos e não geram mensagens.
 
+## O que quebra no app atual se 003 e 004 forem aplicadas
+- `register_client` e `client_register` (`on conflict (phone)`): erro até serem reescritas.
+- Painel: upsert em `app_settings`, `day_overrides` e `day_slot_hours` pela chave antiga; leitura de linhas com `empresa_id` nulo (somem para todos).
+- App da cliente: `select` direto em `services` e `gallery_photos` (anon perdeu acesso; usar `servicos_publicos(slug)` e `galeria_publica(slug)`).
+- Sender da `main`: lê e grava `whatsapp_status` com `.eq('id', 1)`; não rodar esse sender num banco com mais de uma empresa. O sender da branch `feat/sender-multiempresa` usa `empresa_id` (seção "Sender") e precisa da 007.
+- Painel, aba WhatsApp (`src/components/admin/AdminWhatsApp.jsx`): lê e pede comando com `.eq('id', 1)`. Depois da 007, linhas novas não têm `id`; a aba precisa passar a usar a linha da própria empresa (`empresa_id`).
+
 ## O que ainda NÃO foi feito
 - Backfill: preencher `empresa_id` nas linhas existentes (primeiro `clients` e `services`, depois as tabelas filhas, por causa das chaves compostas).
 - NOT NULL em `empresa_id` e troca das unicidades por chave primária (`app_settings`, `day_overrides`, `day_slot_hours`, `empresa_config`, `whatsapp_status`); tirar a coluna `id` de `empresa_config` e `whatsapp_status` (nenhuma função usa mais `id = 1`); tirar o `coalesce` do `no_overlap`.
@@ -143,6 +151,36 @@ Pontos que só o banco confirma:
 - Sender com uma sessão de WhatsApp por empresa (etapa D), `whatsapp_status` por empresa e leitura da fila por `empresa_id`.
 - Campos de marca em `empresa_config` (slogan, logo, fundo, cores, Instagram, Pix) para `empresa_publica(slug)` devolver (etapa E); hoje o front usa os do arquivo de configuração.
 - `minhas_empresas()` (empresas do usuário logado) para abrir o painel sem slug.
+- Storage: pasta por empresa no bucket `galeria` e policies por empresa (hoje usam `is_admin()`).
+- Sender com uma sessão de WhatsApp por empresa (etapa D): código feito na branch `feat/sender-multiempresa`, sem teste com WhatsApp real (seção "Sender"). A tabela `whatsapp_status` por empresa (007) está desenhada mas **ainda precisa ser criada** no banco de teste: nada foi aplicado.
 - Aposentar `admins` / `is_admin()`; GRANT de escrita em `services` para o painel (pendência da migration-15); bloqueio de troca de `empresa_id` por gatilho; lista de slugs reservados (admin, painel, api).
 - Desempenho: `is_empresa_admin(empresa_id)` roda linha a linha; com muitas empresas, trocar por `empresa_id = any (minhas_empresas())`. `enqueue_automations()` chama `msg_assinatura` por linha (bom para dezenas de empresas; revisar se crescer).
 - Consolidar tudo em `supabase/migrations/` para o Supabase CLI (decisão D8 do plano).
+
+## Sender
+Código em `sender/index.js` (branch `feat/sender-multiempresa`). Banco: precisa de 001 a 004 e da `007_whatsapp_por_empresa.sql`, **nenhuma aplicada**.
+
+**Pendente no banco:** a tabela `whatsapp_status` por empresa ainda precisa ser criada (aplicar a 007 no projeto de teste). A 007 garante `empresa_id` com uma linha por empresa (unique), as colunas que o sender usa (`status`, `qr`, `qr_at`, `numero`, `comando`, `comando_em`, `heartbeat_at`, `ultimo_erro`, `ultimo_codigo`, `updated_at`), cria `ativo` (padrão false; linha ativa sem `empresa_id` é recusada), o status `desativado`, o índice da fila por empresa em `message_outbox` e tira o padrão `id = 1` (linhas novas ficam sem `id`, assim sender/painel antigos com `.eq('id', 1)` não alcançam a linha de nenhuma empresa).
+
+Como funciona:
+- Lista de empresas: a cada 5 s, uma leitura de `whatsapp_status` (com `empresas.slug` e `nome`) onde `empresa_id` não é nulo. `ativo = true` abre a sessão; `ativo = false` (ou linha apagada) fecha a sessão sem logout e sem apagar a pasta. A linha antiga (`id = 1`, sem `empresa_id`) é ignorada.
+- Uma sessão por empresa: pasta própria `AUTH_DIR/<empresa_id>` (padrão `sender/auth_state/<empresa_id>`) e um socket Baileys próprio em memória, com geração, timers, fila, `busy` e comandos separados. Sessão só é criada com `empresa_id` em formato uuid. A pasta antiga (uma empresa só, direto em `auth_state/`) não é usada nem copiada: o sender só avisa no log. Apagar sessão só aceita uma pasta `<uuid>` direto dentro de `AUTH_DIR`.
+- Fila: cada sessão lê só `message_outbox` com o `empresa_id` dela (o telefone da cliente vem pela chave composta `message_outbox_empresa_client_fkey` da 003) e envia pela conexão dela. A pausa entre envios (`MIN_GAP_MS` a `MAX_GAP_MS`) é contada por sessão: uma empresa não espera a outra. `enqueue_automations()` roda no máximo uma vez por ciclo (`POLL_SEC`) para o banco todo.
+- Status: cada sessão grava só na linha dela (`.eq('empresa_id', ...)`). Heartbeat a cada 30 s nas linhas das empresas com sessão no processo.
+- Comandos do painel (`novo_qr`, `desconectar`): o comando de uma linha vai só para a sessão da empresa daquela linha e só apaga a pasta dela. Empresa com `ativo = false`: `desconectar` apaga a pasta dela; `novo_qr` é recusado (fica `ultimo_erro`) e o comando é limpo.
+- Teste: `npm run test-send -- <slug> [numero]`. Precisa do Supabase (a empresa e a pasta vêm da tabela `empresas`). Sem slug, só funciona se houver uma empresa cadastrada. Não grava status nem lê a fila.
+- QR em arquivo: `sender/qr/<slug>.png` (no `.gitignore`).
+
+Limites conhecidos:
+- `enqueue_automations()` e os gatilhos ainda gravam a fila **sem `empresa_id`**: essas mensagens não são enviadas por nenhuma sessão até as funções serem reescritas (lista acima) e o backfill feito.
+- A aba WhatsApp do painel ainda usa `.eq('id', 1)` (ver "O que quebra").
+- Para aproveitar a sessão antiga de `auth_state/`, mova os arquivos à mão só para a pasta da empresa dona daquele número.
+- Rodar o teste e o sender ao mesmo tempo para a mesma empresa derruba as duas conexões (igual a antes).
+- Ainda não feito (plano, etapa D): limite diário por empresa, modo simulação (sem enviar).
+
+**Sem teste:**
+- Validado só com `node --check` em todos os `.js` do sender (sintaxe). O sender não foi rodado: não há banco nem QR neste ambiente.
+- Nada foi testado com WhatsApp real: conexão por QR, envio, reconexão, 401, `novo_qr`, `desconectar`, ligar/desligar empresa, heartbeat, `--test` com slug.
+- Não testado contra o PostgREST: o embed `clients!message_outbox_empresa_client_fkey(phone)`, o filtro `.not('empresa_id', 'is', null)` com `empresas!inner(...)` e o `update ... .in('empresa_id', ...)` do heartbeat.
+- A 007 não foi aplicada em banco nenhum (nem a 001 a 004).
+- Falta o teste do plano (etapa D): dois números de teste juntos, mensagem de A só pelo número de A, desconectar A sem afetar B, reiniciar o processo sem pedir QR de novo.
