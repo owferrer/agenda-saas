@@ -84,3 +84,62 @@ Novas neste pacote, também SECURITY DEFINER, para revisar antes de aplicar: `is
 - Aposentar `admins` / `is_admin()`; GRANT de escrita em `services` para o painel (pendência da migration-15); bloqueio de troca de `empresa_id` por gatilho; lista de slugs reservados (admin, painel, api).
 - Desempenho: `is_empresa_admin(empresa_id)` roda linha a linha; com muitas empresas, trocar por `empresa_id = any (minhas_empresas())`.
 - Consolidar tudo em `supabase/migrations/` para o Supabase CLI (decisão D8 do plano).
+
+---
+
+# Cadastro de autoatendimento com Hotmart (008) — NÃO APLICADO
+
+A cliente compra na Hotmart, cai na ficha `https://<dominio>/cadastro?transaction=...` e preenche os dados da empresa. Quando a Hotmart avisa a compra aprovada, o sistema cria a empresa e o administrador. Antes disso, a ficha mostra "Aguardando confirmação do pagamento".
+
+## Arquivos
+- `008_cadastro_hotmart.sql`: colunas `whatsapp`, `endereco`, `cor_principal` em `empresas`; tabelas `compras_hotmart` e `fichas_pendentes`; RLS ligado sem policy (só service_role).
+- `supabase/functions/hotmart-webhook/`: recebe o aviso da Hotmart.
+- `supabase/functions/cadastro-ficha/`: recebe a ficha.
+- `supabase/functions/_shared/`: validação (`validacao.ts`) e criação da empresa (`criacao.ts`).
+- `src/pages/Cadastro.jsx`: a ficha (só em `/cadastro`).
+- `tests/cadastro_validacao.mjs`: testes sem rede e sem banco. Rode `node tests/cadastro_validacao.mjs`.
+
+## Ordem de aplicação
+1. Projeto de TESTE novo (nunca o projeto da Fanny nem o `jsredqtmafdlhuasuhaa`).
+2. Base atual e as migrações desta pasta até a `001`–`004` e a `007`.
+3. `008_cadastro_hotmart.sql` depois da `006`, como combinado. Atenção: a pasta não tem arquivo `006_*.sql`; confirme qual é a 006 antes de aplicar.
+
+## Criar o produto na Hotmart
+1. Crie o produto (curso, assinatura ou serviço) no painel da Hotmart.
+2. Em "Página de obrigado" (ou redirecionamento após a compra), use a ficha: `https://<dominio>/cadastro?transaction={{transaction}}`. Confira na Hotmart o nome exato do marcador do código da compra.
+3. Em Ferramentas, configure o webhook (postback) do produto:
+   - URL: `https://<ID-DO-PROJETO>.supabase.co/functions/v1/hotmart-webhook`
+   - Evento: compra aprovada (`PURCHASE_APPROVED`).
+   - Token: a Hotmart mostra o campo de token (hottok). Copie esse valor e guarde no cofre de senhas. Não coloque no código, no chat nem no Git.
+
+## Segredo do token (dona do projeto)
+Com login no Supabase CLI (`supabase login` e `supabase link --project-ref <ID-DO-PROJETO>`), defina o segredo:
+
+```
+supabase secrets set HOTMART_HOTTOK=<token-copiado-da-hotmart>
+```
+
+Sem esse segredo, o webhook responde 500 e não cria nada. `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` já vêm no ambiente das funções; não precisam ser definidos à mão.
+
+## Publicar as funções (a dona roda, com o login dela)
+```
+supabase functions deploy hotmart-webhook --no-verify-jwt
+supabase functions deploy cadastro-ficha --no-verify-jwt
+```
+`--no-verify-jwt` é necessário: a Hotmart não envia login, e a ficha é pública (o front não leva nenhuma chave). A proteção do webhook é o token (HOTMART_HOTTOK).
+
+## Front
+- Defina `VITE_CADASTRO_URL` com a URL da função `cadastro-ficha` (`https://<ID-DO-PROJETO>.supabase.co/functions/v1/cadastro-ficha`) no `.env` local e no ambiente de build. Vazia = ficha indisponível. Não é segredo.
+
+## Regras já no código
+- Slug: minúsculas, números e hífen, 3 a 40 caracteres, sem começar nem terminar com hífen; reservados: www, painel, api, admin, app, cadastro, login.
+- Criação só com compra `APPROVED` e token válido. Compra sem ficha fica `aguardando_ficha`.
+- Idempotência: compra `concluida` não cria outra empresa. Aviso repetido responde 200.
+- Ordem de criação: usuário, empresa, vínculo. Se uma etapa falha, desfaz as anteriores e marca `erro_criacao` (a Hotmart reenvia o aviso).
+- Senha do administrador: fica em `fichas_pendentes` até a empresa ser criada e depois é apagada (null). Enquanto a compra não é aprovada, ela fica guardada em texto no banco (acessível só por service_role).
+
+## Pendências conhecidas
+- Uma ficha por compra. Se a cliente errar depois do envio, a correção precisa ser feita pelo suporte (o banco não aceita nova ficha).
+- Slug que vira conflito depois da ficha (outra empresa pegou antes da aprovação) fica em `erro_slug`; hoje a correção é manual.
+- A ficha não tem login: quem tiver o código da compra pode enviar a ficha antes da cliente. Avaliar um segundo fator (e-mail do comprador) antes de vender em escala.
+- Testes de Deno (funções) não existem; a verificação feita foi `deno check` (tipos) e os testes de `validacao.ts`.
