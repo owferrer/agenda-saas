@@ -58,6 +58,11 @@ Observações:
 - Trocar de número depois: apague `sender/auth_state` e escaneie o QR do novo número. Nada mais muda.
 - Mensagem em massa (painel → Clientes): `{nome}` vira o primeiro nome da cliente e `{empresa}` o nome da empresa.
 
+## Deploy (Firebase Hosting)
+Nunca rode firebase deploy sem --only. Use npm run deploy.
+
+`npm run deploy` faz o build e publica só o site `agenda-empresa-app` (projeto Firebase `fanny-unhas-app`, que também hospeda o site da Fanny). Um `firebase deploy` sem `--only` publica tudo o que estiver configurado na pasta; com um `firebase.json` errado, sobrescreve outro site do mesmo projeto.
+
 ## PWA
 `manifest.json` é gerado no build a partir de `src/config/empresa.js`; `public/sw.js` é registrado só em produção (`npm run build && npm run preview`).
 
