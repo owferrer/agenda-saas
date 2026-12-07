@@ -3,6 +3,8 @@ import { ArrowLeft, CheckCircle2, Clock } from 'lucide-react';
 // Mesmas regras do servidor (funções puras, sem rede): uma só fonte da verdade.
 import { validarFicha } from '../../supabase/functions/_shared/validacao.ts';
 
+const MSG_SLUG_EM_USO = 'Esse endereço já está em uso. Escolha outro:';
+
 // URL da Edge Function cadastro-ficha. Vem do ambiente (VITE_CADASTRO_URL); vazia por padrão.
 const CADASTRO_URL = import.meta.env.VITE_CADASTRO_URL || '';
 
@@ -42,18 +44,21 @@ export default function Cadastro() {
   const [aviso, setAviso] = useState('');
   const [busy, setBusy] = useState(false);
   const [tela, setTela] = useState('ficha'); // ficha | aguardando | criada
+  const [sugestao, setSugestao] = useState(null); // outro slug livre, quando o escolhido já está em uso
 
   const set = (campo) => (e) => {
     const valor = campo === 'whatsapp' ? mascaraWhatsapp(e.target.value) : e.target.value;
     setForm((f) => ({ ...f, [campo]: valor }));
     setErros((er) => ({ ...er, [campo]: undefined }));
+    if (campo === 'slug') setSugestao(null);
   };
 
-  const enviar = async (e) => {
-    e.preventDefault();
+  // Confere a ficha e envia. Recebe os dados do formulário (o botão "Usar este endereço" manda com a sugestão).
+  const enviarFicha = async (dadosForm) => {
     setAviso('');
+    setSugestao(null);
     if (!CADASTRO_URL) return setAviso('Cadastro indisponível no momento. Tente mais tarde.');
-    const valida = validarFicha({ ...form, transaction_id: transaction });
+    const valida = validarFicha({ ...dadosForm, transaction_id: transaction });
     if (!valida.ok) {
       setErros(valida.erros);
       return setAviso(valida.erros.transaction_id || MENSAGENS.CAMPOS_INVALIDOS);
@@ -69,12 +74,28 @@ export default function Cadastro() {
       if (r.status === 201) return setTela('criada');
       if (r.status === 202) return setTela('aguardando');
       if (corpo.erros) setErros(corpo.erros);
+      if (corpo.erro === 'SLUG_EM_USO' && corpo.sugestao) {
+        setForm((f) => ({ ...f, slug: corpo.sugestao }));
+        setSugestao(corpo.sugestao);
+        return setAviso(MSG_SLUG_EM_USO);
+      }
       setAviso(MENSAGENS[corpo.erro] || corpo.mensagem || 'Não foi possível concluir agora. Tente de novo.');
     } catch {
       setAviso('Sem conexão. Verifique a internet e tente de novo.');
     } finally {
       setBusy(false);
     }
+  };
+
+  const enviar = (e) => {
+    e.preventDefault();
+    enviarFicha(form);
+  };
+
+  const usarSugestao = () => {
+    const novo = { ...form, slug: sugestao };
+    setForm(novo);
+    enviarFicha(novo);
   };
 
   const cabecalho = (
@@ -148,7 +169,12 @@ export default function Cadastro() {
             );
           })}
           {aviso && <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{aviso}</p>}
-          <button className="btn-primary w-full" disabled={busy || !transaction}>{busy ? 'Enviando…' : 'Enviar ficha'}</button>
+          {sugestao && (
+            <button type="button" className="btn-primary w-full" onClick={usarSugestao} disabled={busy || !transaction}>
+              {busy ? 'Enviando…' : 'Usar este endereço'}
+            </button>
+          )}
+          {!sugestao && <button className="btn-primary w-full" disabled={busy || !transaction}>{busy ? 'Enviando…' : 'Enviar ficha'}</button>}
         </div>
       </form>
     </div>

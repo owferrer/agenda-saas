@@ -1,11 +1,11 @@
 // Edge Function cadastro-ficha: recebe a ficha preenchida pela cliente (POST JSON).
-// - Valida os campos (validarFicha). Slug reservado, em uso ou já pedido por outra ficha: erro claro.
+// - Valida os campos (validarFicha). Slug reservado, em uso ou já pedido por outra ficha: erro claro (SLUG_EM_USO traz uma sugestão de outro slug).
 // - Grava em fichas_pendentes ligada ao transaction_id. Uma ficha por compra.
 // - Se a compra já foi aprovada pela Hotmart, cria a empresa na hora; senão responde
 //   "aguardando_pagamento" e a criação acontece quando o aviso chegar (hotmart-webhook).
 // Pública (sem login): o front chama com a URL de VITE_CADASTRO_URL. Usa service_role só no servidor.
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { validarFicha } from '../_shared/validacao.ts';
+import { validarFicha, candidatosSlug } from '../_shared/validacao.ts';
 import { tentarCriarEmpresa } from '../_shared/criacao.ts';
 
 const CORS = {
@@ -15,6 +15,20 @@ const CORS = {
 };
 const json = (status: number, corpo: unknown) =>
   new Response(JSON.stringify(corpo), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
+
+// Primeiro candidato (meunome-2, meunome-3, ...) livre em empresas e em fichas pendentes.
+// Até 10 tentativas, numa consulta só por tabela. Se a consulta falhar ou nada estiver livre, devolve null
+// (a resposta SLUG_EM_USO continua valendo, só sem sugestão).
+async function sugerirSlugLivre(db: any, base: string): Promise<string | null> {
+  const candidatos = candidatosSlug(base);
+  if (candidatos.length === 0) return null;
+  const { data: empresas, error: eEmpresas } = await db.from('empresas').select('slug').in('slug', candidatos);
+  const { data: fichas, error: eFichas } = await db.from('fichas_pendentes')
+    .select('slug').in('slug', candidatos).eq('status', 'pendente');
+  if (eEmpresas || eFichas) return null;
+  const ocupados = new Set([...(empresas ?? []), ...(fichas ?? [])].map((r: { slug: string }) => r.slug));
+  return candidatos.find((c) => !ocupados.has(c)) ?? null;
+}
 
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
@@ -42,7 +56,8 @@ Deno.serve(async (req: Request) => {
     .select('id').eq('slug', f.slug).eq('status', 'pendente').maybeSingle();
   if (eSlugFicha) return json(500, { erro: 'FALHA_INTERNA', mensagem: 'Não foi possível concluir agora. Tente de novo.' });
   if (empresaComSlug || fichaComSlug) {
-    return json(409, { erro: 'SLUG_EM_USO', mensagem: 'Este endereço já está em uso. Escolha outro.' });
+    const sugestao = await sugerirSlugLivre(db, f.slug);
+    return json(409, { erro: 'SLUG_EM_USO', mensagem: 'Este endereço já está em uso. Escolha outro.', sugestao });
   }
 
   // uma ficha por compra

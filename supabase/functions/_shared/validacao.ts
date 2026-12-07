@@ -35,6 +35,24 @@ export function erroSlug(slug: unknown): string | null {
   return null;
 }
 
+// ---------- sugestão de outro slug ---------------------------------------------
+// Quando o slug já está em uso: candidatos com sufixo crescente (meunome-2, meunome-3, ...).
+// Respeita o limite de 40 caracteres cortando o miolo do slug, e o hífen antes do sufixo
+// nunca fica na borda. Só sugere: quem confere se está livre é o banco (service_role).
+export const TENTATIVAS_SLUG = 10;
+
+export function candidatosSlug(base: unknown, tentativas: number = TENTATIVAS_SLUG): string[] {
+  if (typeof base !== 'string' || erroSlug(base) !== null) return [];
+  const lista: string[] = [];
+  for (let k = 2; k < 2 + tentativas; k++) {
+    const sufixo = `-${k}`;
+    const miolo = base.slice(0, 40 - sufixo.length).replace(/-+$/, '');
+    const candidato = `${miolo}${sufixo}`;
+    if (erroSlug(candidato) === null) lista.push(candidato);
+  }
+  return lista;
+}
+
 // ---------- ficha --------------------------------------------------------------
 const TRANSACTION_RE = /^[A-Za-z0-9_-]{3,64}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

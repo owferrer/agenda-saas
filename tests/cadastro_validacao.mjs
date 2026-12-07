@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import {
   validarFicha,
   erroSlug,
+  candidatosSlug,
   normalizarWhatsapp,
   tokenValido,
   compraAprovada,
@@ -40,6 +41,46 @@ caso('slug inválido é recusado (tamanho, maiúscula, símbolo, hífen na borda
 caso('slug reservado é recusado (www, painel, api, admin, app, cadastro, login)', () => {
   for (const s of ['www', 'painel', 'api', 'admin', 'app', 'cadastro', 'login']) {
     assert.notEqual(erroSlug(s), null, `devia recusar "${s}"`);
+  }
+});
+
+// ---------- sugestão de outro slug (slug em uso) ----------
+caso('sugestão: sufixo crescente a partir de -2, até 10 tentativas (-2 a -11)', () => {
+  const c = candidatosSlug('meunome');
+  assert.deepEqual(c, ['meunome-2', 'meunome-3', 'meunome-4', 'meunome-5', 'meunome-6',
+    'meunome-7', 'meunome-8', 'meunome-9', 'meunome-10', 'meunome-11']);
+});
+caso('sugestão: o limite de tentativas pode ser menor', () => {
+  assert.deepEqual(candidatosSlug('meunome', 2), ['meunome-2', 'meunome-3']);
+  assert.deepEqual(candidatosSlug('meunome', 0), []);
+});
+caso('sugestão: respeita o limite de 40 caracteres (corta o miolo, não o sufixo)', () => {
+  const c = candidatosSlug('a'.repeat(40));
+  assert.equal(c.length, 10);
+  for (const s of c) assert.ok(s.length <= 40, `passou de 40: "${s}"`);
+  assert.equal(c[0], 'a'.repeat(38) + '-2');
+  assert.equal(c[9], 'a'.repeat(37) + '-11');
+});
+caso('sugestão: cada candidato passa na regra de caracteres e não é reservado', () => {
+  for (const base of ['studio-ana', 'loja-bia-2', 'abc', 'a'.repeat(40), 'a'.repeat(36) + '-' + 'bcd']) {
+    for (const s of candidatosSlug(base)) {
+      assert.equal(erroSlug(s), null, `candidato inválido "${s}" para "${base}"`);
+    }
+  }
+});
+caso('sugestão: não deixa hífen sobrando na borda ao cortar', () => {
+  // com -10 o corte (37 caracteres) cai logo no hífen: ele é tirado antes do sufixo
+  const c = candidatosSlug('a'.repeat(36) + '-' + 'bcd');
+  assert.equal(c[8], 'a'.repeat(36) + '-10');
+  assert.equal(c[9], 'a'.repeat(36) + '-11');
+  assert.equal(c[0], 'a'.repeat(36) + '-b-2');
+});
+caso('sugestão: slug já com sufixo ganha outro sufixo (não troca o número)', () => {
+  assert.equal(candidatosSlug('meu-nome-2')[0], 'meu-nome-2-2');
+});
+caso('sugestão: base inválida (reservada, curta, com maiúscula) não gera nada', () => {
+  for (const s of ['painel', 'ab', 'Meu', '', 'x y', null, 42]) {
+    assert.deepEqual(candidatosSlug(s), [], `devia devolver lista vazia para ${JSON.stringify(s)}`);
   }
 });
 

@@ -101,8 +101,12 @@ A cliente compra na Hotmart, cai na ficha `https://<dominio>/cadastro?transactio
 
 ## Ordem de aplicação
 1. Projeto de TESTE novo (nunca o projeto da Fanny nem o `jsredqtmafdlhuasuhaa`).
-2. Base atual e as migrações desta pasta até a `001`–`004` e a `007`.
-3. `008_cadastro_hotmart.sql` depois da `006`, como combinado. Atenção: a pasta não tem arquivo `006_*.sql`; confirme qual é a 006 antes de aplicar.
+2. Base atual: `supabase/schema.sql` e `migration-02.sql` a `migration-20.sql`, nessa ordem.
+3. `001_empresas.sql`
+4. `002_tenant_columns.sql`
+5. `003_unicidade_por_empresa.sql`
+6. `004_rls_por_empresa.sql`
+7. `008_cadastro_hotmart.sql` (a pasta não tem `005`, `006` nem `007`; a `008` só exige a tabela `empresas` da `001`).
 
 ## Criar o produto na Hotmart
 1. Crie o produto (curso, assinatura ou serviço) no painel da Hotmart.
