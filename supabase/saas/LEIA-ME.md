@@ -151,6 +151,9 @@ Pontos que só o banco confirma:
 - Sender com uma sessão de WhatsApp por empresa (etapa D), `whatsapp_status` por empresa e leitura da fila por `empresa_id`.
 - Campos de marca em `empresa_config` (slogan, logo, fundo, cores, Instagram, Pix) para `empresa_publica(slug)` devolver (etapa E); hoje o front usa os do arquivo de configuração.
 - `minhas_empresas()` (empresas do usuário logado) para abrir o painel sem slug.
+- NOT NULL em `empresa_id` e troca das unicidades por chave primária (`app_settings`, `day_overrides`, `day_slot_hours`, `empresa_config`, `whatsapp_status`); tirar a coluna `id` de `empresa_config` e `whatsapp_status`; tirar o `coalesce` do `no_overlap`.
+- Reescrever as 25 funções SECURITY DEFINER marcadas acima (com slug ou `empresa_id`).
+- ~~Troca do front~~: feita na branch `feat/front-multiempresa`, sem teste de ponta a ponta (ver seção **Front** abaixo).
 - Storage: pasta por empresa no bucket `galeria` e policies por empresa (hoje usam `is_admin()`).
 - Sender com uma sessão de WhatsApp por empresa (etapa D): código feito na branch `feat/sender-multiempresa`, sem teste com WhatsApp real (seção "Sender"). A tabela `whatsapp_status` por empresa (007) está desenhada mas **ainda precisa ser criada** no banco de teste: nada foi aplicado.
 - Aposentar `admins` / `is_admin()`; GRANT de escrita em `services` para o painel (pendência da migration-15); bloqueio de troca de `empresa_id` por gatilho; lista de slugs reservados (admin, painel, api).
@@ -184,3 +187,75 @@ Limites conhecidos:
 - Não testado contra o PostgREST: o embed `clients!message_outbox_empresa_client_fkey(phone)`, o filtro `.not('empresa_id', 'is', null)` com `empresas!inner(...)` e o `update ... .in('empresa_id', ...)` do heartbeat.
 - A 007 não foi aplicada em banco nenhum (nem a 001 a 004).
 - Falta o teste do plano (etapa D): dois números de teste juntos, mensagem de A só pelo número de A, desconectar A sem afetar B, reiniciar o processo sem pedir QR de novo.
+
+## Front
+Branch `feat/front-multiempresa`. Só código do front (`src/`); nenhum SQL foi aplicado nem criado.
+O front já chama as funções **com as assinaturas novas** abaixo. Enquanto elas não forem reescritas no banco,
+o app não funciona contra banco nenhum (nem o atual, nem um com 001 a 004): o PostgREST não encontra a função
+com os parâmetros novos.
+
+### Como a empresa é escolhida (slug)
+`src/lib/slug.js`, lido uma vez quando o app abre:
+1. subdomínio de `VITE_DOMINIO_BASE` (produção): `minha-empresa.<VITE_DOMINIO_BASE>` -> `minha-empresa` (um nível só);
+2. primeiro trecho do caminho (dev, ou hospedagem sem subdomínio): `/minha-empresa` -> `minha-empresa`;
+3. `VITE_EMPRESA_SLUG` do `.env` (fallback).
+Formato igual ao de `empresas.slug` (`^[a-z0-9-]{3,40}$`); `www`, `app`, `api`, `admin`, `painel`, `assets`, `static` nunca viram slug.
+Sem slug, ou com `empresa_publica` devolvendo `null`, o app mostra "Empresa não encontrada" (fora do modo demo).
+Nenhum slug real no código.
+
+### Funções que o front chama (contrato para a reescrita do banco)
+Já existem no pacote (001/004): `is_empresa_admin(p_empresa uuid)`, `servicos_publicos(p_slug text)`, `galeria_publica(p_slug text)`.
+
+**Faltam** (hoje existem sem `p_slug`/`p_empresa`, ou não existem):
+
+| Chamada do front | Observação |
+|---|---|
+| `empresa_publica(p_slug)` | json ou `null` (slug sem empresa). Campos lidos: `nome`, `slogan`, `logo_url`, `imagem_fundo_url`, `cor_primaria`, `cor_secundaria`, `whatsapp`, `instagram`, `pix_chave`, `pix_nome_titular`, `pix_cidade`, `endereco`, `mensagem_boas_vindas`. Campo vazio = vale `src/config/empresa.js`. Erro na chamada = vale `src/config/empresa.js` inteiro. |
+| `client_login(p_slug, p_telefone)` | procura o telefone só na empresa do slug; o token emitido grava `empresa_id` na sessão. |
+| `client_register(p_slug, p_nome, p_telefone)` | cria a cliente com o `empresa_id` do slug. |
+| `client_book(p_slug, p_token, p_service, p_starts, p_extras)` | recusar token de outra empresa e serviço de outra empresa. |
+| `client_appointments(p_slug, p_token)` / `client_cancel(p_slug, p_token, p_appointment)` | conferir token x empresa do slug. |
+| `client_logout(p_token)` | sem mudança. |
+| `busy_slots(p_slug, p_day)`, `busy_slots_range(p_slug, p_from, p_to)`, `day_overrides_between(p_slug, p_from, p_to)`, `day_slot_hours_between(p_slug, p_from, p_to)`, `slot_hours(p_slug)` | leituras públicas de horários, só da empresa do slug. |
+| `register_client(p_empresa, p_name, p_phone)` | painel; conferir `is_empresa_admin(p_empresa)` e gravar `empresa_id`. |
+
+**Falta a função de descoberta da empresa do usuário** (ex.: `minhas_empresas()`): não existe na 001. O painel
+não depende dela enquanto for aberto pelo endereço da empresa: depois do login faz `select id, slug, nome from
+empresas where slug = <slug>` (a policy `empresas_admin_select` só devolve empresas que o usuário administra) e
+confirma com `rpc('is_empresa_admin', { p_empresa })`. Ela será necessária para abrir o painel sem slug
+(tela "escolha a empresa").
+
+### Painel
+- Login: e-mail + senha do Supabase Auth (`signInWithPassword`). Sem vínculo com a empresa do slug: a sessão é
+  encerrada e aparece "Este usuário não tem acesso ao painel desta empresa". `VITE_ADMIN_EMAIL` ficou só como
+  e-mail sugerido no campo, para testes.
+- Todo insert/upsert leva `empresa_id` da empresa do admin; todo update/delete e toda leitura direta filtram por
+  `empresa_id` (o `empresa_id` nunca é alterado por update).
+- Upserts usam as unicidades da 003: `app_settings` com `onConflict: 'empresa_id,key'`; `day_overrides` e
+  `day_slot_hours` com `onConflict: 'empresa_id,day'`.
+- `whatsapp_status`: lido e atualizado por `empresa_id` (antes `id = 1`). Precisa de uma linha por empresa.
+- Fotos: arquivo vai para `galeria/<empresa_id>/...` no Storage; as policies do Storage ainda são `is_admin()` (sem pasta por empresa).
+- Aba Fotos (galeria da empresa) e app da cliente leem a galeria por `galeria_publica(p_slug)`. A lista de serviços do
+  painel (inclui inativos) lê a tabela `services` filtrada por `empresa_id`; a da cliente usa `servicos_publicos(p_slug)`.
+
+### Cliente final
+- Mesma experiência. A cliente logada fica no navegador por empresa (`agenda-cliente:<slug>`): o token de uma empresa
+  não é usado em outra. Quem estava logada na chave antiga (`agenda-cliente`) entra de novo uma vez, só com o telefone.
+
+### Sem teste de ponta a ponta (não há banco com as funções novas)
+Validado só: `npm run build` passa; leitura do slug testada com hosts/caminhos fictícios no Node.
+**Não testado** contra banco:
+- login/cadastro da cliente, agendar, ver e cancelar horários (dependem das funções com `p_slug`);
+- carga de `empresa_publica(p_slug)` (nome, cores, logo, Pix, Instagram) e a tela "Empresa não encontrada";
+- login do painel com e-mail + senha, conferência em `empresas` / `is_empresa_admin` e recusa de usuário sem vínculo;
+- cada gravação do painel com `empresa_id` (clientes, agendamentos, serviços, galeria, horários, dias fechados,
+  mensagem em massa) contra as policies da 004 e as unicidades da 003 (`onConflict`);
+- `register_client(p_empresa, ...)`; aba WhatsApp por `empresa_id`; upload e exclusão de fotos em `<empresa_id>/`;
+- isolamento no navegador (admin de A no endereço de B; cliente de A no endereço de B).
+
+### Pendências do front
+- `manifest.json` ainda é um só (gerado no build, `start_url: '/'`): app instalado a partir de `/<slug>` abre em `/`
+  (com subdomínio não há problema). Título e cores já são aplicados em tempo de execução.
+- Links de convite/recuperação de senha do Supabase precisam voltar para o endereço da empresa (redirect com o slug).
+- Escrita em `services` pelo painel continua dependendo do GRANT pendente da migration-15.
+- O `sender/` não foi alterado (continua com `empresa_publica()` sem slug e `whatsapp_status` `id = 1`).

@@ -7,7 +7,8 @@ import empresa from './config/empresa';
 import { aplicarTema } from './lib/tema';
 import './index.css';
 
-// cores (corPrimaria/corSecundaria) e imagem de fundo da empresa, antes de desenhar a primeira tela
+// cores (corPrimaria/corSecundaria) e imagem de fundo PADRÃO (src/config/empresa.js), antes da primeira tela.
+// As da empresa do endereço vêm do banco (empresa_publica) e são reaplicadas no App, antes de montar as telas.
 aplicarTema(empresa);
 
 createRoot(document.getElementById('root')).render(

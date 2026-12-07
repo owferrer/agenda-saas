@@ -71,3 +71,5 @@ Nunca rode firebase deploy sem --only. Use npm run deploy.
 - `register_client`, `my_appointments`, `cancel_my_appointment` e `book_appointment` não são executáveis por `anon`; `register_client` exige admin.
 - Clientes nunca acessam as tabelas direto (RLS). Overbooking é impedido no banco (exclusion constraint).
 - `VITE_ADMIN_EMAIL` é obrigatório no modo Supabase e fica visível no bundle; o acesso de admin é garantido pela tabela `admins` + `is_admin()` nas policies. Ative MFA para a conta admin no painel do Supabase.
+
+> **Branch `feat/front-multiempresa`:** o front passou a ser multi-empresa (slug no endereço, dados da empresa por `empresa_publica(p_slug)`, login do painel com e-mail + senha sem `VITE_ADMIN_EMAIL`, `empresa_id` em toda gravação do painel). Ele depende das funções SQL ainda não reescritas; o que mudou e o que falta está em `supabase/saas/LEIA-ME.md`, seção **Front**. As instruções acima valem para a versão de uma empresa só (`main`).
