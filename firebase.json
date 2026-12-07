@@ -1,6 +1,6 @@
 {
   "hosting": {
-    "site": "agenda-empresa-app",
+    "site": "agenda-saas-teste",
     "public": "dist",
     "ignore": [
       "firebase.json",
