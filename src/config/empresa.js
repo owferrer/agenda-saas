@@ -1,11 +1,13 @@
 // =============================================================================
-// CONFIGURAÇÃO DA EMPRESA: ponto único de configuração de cada empresa.
+// VALORES PADRÃO DA EMPRESA (multi-empresa: os dados de cada empresa vêm do banco).
 // =============================================================================
-// Para colocar o app no ar para uma empresa nova, preencha SÓ este arquivo
-// (e o .env com as chaves do Supabase). Todo o front lê daqui: nome, logo,
-// cores, WhatsApp, Instagram, Pix, endereço e textos de boas-vindas.
-// O título da página e o manifest do PWA (nome e cores do app instalado)
-// também são gerados a partir deste arquivo no build (veja vite.config.js).
+// Nome, logo, cores, WhatsApp, Instagram, Pix, endereço e textos de cada empresa
+// vêm da função empresa_publica(p_slug) (empresa do endereço, src/lib/slug.js),
+// aplicada por src/lib/empresa.js. Este arquivo só vale quando o banco não
+// responde, para campo vazio no banco e no modo demo. Não coloque aqui dados
+// de uma empresa real.
+// O título inicial da página e o manifest do PWA continuam gerados a partir
+// deste arquivo no build (veja vite.config.js).
 //
 // Regras:
 // - Campos com null ficam desligados: a seção correspondente some do app

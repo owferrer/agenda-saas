@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, QrCode, Unplug } from 'lucide-react';
-import { supabase } from '../../lib/api';
+import { adminEmpresaId, supabase } from '../../lib/api';
 import { maskPhone, onlyDigits } from '../../lib/format';
 
-// Conexão do WhatsApp que envia as mensagens automáticas. Lê a linha única de whatsapp_status (id = 1),
-// mantida pelo serviço de envio (sender), e deixa a administradora pedir um QR code novo ou desconectar.
-// A tela só grava as colunas comando e comando_em; quem executa o pedido é o sender.
+// Conexão do WhatsApp que envia as mensagens automáticas. Lê a linha de whatsapp_status da empresa do admin
+// (empresa_id; uma linha por empresa, 003), mantida pelo serviço de envio (sender), e deixa a administradora
+// pedir um QR code novo ou desconectar. A tela só grava as colunas comando e comando_em; quem executa é o sender.
 const INTERVALO_MS = 3000;
 const PARADO_MS = 2 * 60 * 1000; // sem sinal do sender por mais que isso: avisa que parece parado
 const SEM_RESPOSTA_MS = 60 * 1000; // pedido sem resposta por mais que isso: libera os botões de novo
@@ -52,7 +52,7 @@ export default function AdminWhatsApp() {
     let vivo = true;
     const ler = async () => {
       const inicio = Date.now();
-      const { data, error } = await supabase.from('whatsapp_status').select('*').eq('id', 1).single();
+      const { data, error } = await supabase.from('whatsapp_status').select('*').eq('empresa_id', adminEmpresaId()).single();
       if (!vivo) return;
       setAgora(Date.now());
       if (error) { setErroLeitura(error.code === 'PGRST116' ? 'vazio' : 'falha'); return; }
@@ -89,7 +89,7 @@ export default function AdminWhatsApp() {
     const desde = Date.now();
     try {
       const { data, error } = await supabase.from('whatsapp_status')
-        .update({ comando, comando_em: new Date().toISOString() }).eq('id', 1).select('id');
+        .update({ comando, comando_em: new Date().toISOString() }).eq('empresa_id', adminEmpresaId()).select('id');
       if (error || !data?.length) throw new Error('PEDIDO_FALHOU');
       definirPedido({ comando, desde, statusAntes: status, qrAtAntes: row?.qr_at ?? null });
       setConfirmando(false);
